@@ -38,12 +38,31 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Tauri Windows installers
+        id: tauri_build
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: "Metor v__VERSION__"
-          releaseBody: "Metor Windows 安装包自动构建产物（`.exe` / `.msi`）。"
-          releaseDraft: true
+          releaseBody: |
+            ### Metor v__VERSION__
+
+            - **安装版（推荐）**：`Metor___VERSION___x64-setup.exe`（支持简体中文向导、自定义安装路径与为所有用户安装）或 `.msi`
+            - **绿色免安装版**：`Metor___VERSION___x64_portable.exe`（下载后双击直接运行，无需安装）
+
+            > 提示：个人开源项目暂未购买商业代码签名证书，首次运行如遇 Windows SmartScreen 提示，点「更多信息 → 仍要运行」即可。
+          releaseDraft: false
           prerelease: false
+
+      - name: Upload portable standalone binary
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart("v")
+          $portable = "Metor_${ver}_x64_portable.exe"
+          Copy-Item "src-tauri/target/release/metor.exe" $portable -Force
+          gh release upload $tag $portable --clobber --repo ${{ github.repository }}

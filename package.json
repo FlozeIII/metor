@@ -1,7 +1,7 @@
 {
   "name": "metor",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "纯本地、轻量常驻的桌面 AI 额度与消耗仪表盘",
   "type": "module",
   "scripts": {

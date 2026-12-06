@@ -28,6 +28,8 @@
 
 ## 本地开发与正式打包
 
+> **下载提示**：个人开源项目暂未购买商业代码签名证书，从 [Releases](https://github.com/FlozeIII/metor/releases) 下载首次运行如遇 Windows SmartScreen 提示，点击「更多信息 → 仍要运行」即可；如遇 `AppData` 写入受限，可直接使用绿色免安装版 `*_portable.exe`。
+
 前置环境：Node.js 20+、pnpm、Rust 工具链（Windows 需安装 Visual Studio C++ 生成工具）。
 
 ```powershell
