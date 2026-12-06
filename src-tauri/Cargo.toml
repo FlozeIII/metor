@@ -1,0 +1,29 @@
+[package]
+name = "metor"
+version = "0.1.0"
+description = "纯本地、轻量常驻的桌面 AI 额度与消耗仪表盘"
+authors = ["Metor Contributors"]
+edition = "2021"
+
+[lib]
+name = "metor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+keyring = { version = "3", features = ["windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls", "socks"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+# 关闭第三方依赖的调试符号（避免 MSVC cl.exe 传入 -Z7 触发 D8050 报错，同时加快构建）
+[profile.dev.package."*"]
+debug = false

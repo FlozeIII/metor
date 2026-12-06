@@ -1,0 +1,23 @@
+# 依赖与构建产物
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# 环境变量与本地敏感数据
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+.metor-data/
+metor-data/
+update-metor.bat
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
