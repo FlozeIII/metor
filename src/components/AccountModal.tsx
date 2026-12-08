@@ -75,6 +75,11 @@ export function AccountModal({
         ? String(meta.defaultDailyRequestLimit)
         : ""
   );
+  const [monthlyTokenLimitM, setMonthlyTokenLimitM] = useState(
+    initCfg.monthlyTokenLimit !== undefined && initCfg.monthlyTokenLimit > 0
+      ? String(initCfg.monthlyTokenLimit / 1_000_000)
+      : ""
+  );
   const [customJsonPath, setCustomJsonPath] = useState(
     initCfg.customJsonPath ?? "data.balance"
   );
@@ -133,6 +138,7 @@ export function AccountModal({
           ? String(nextMeta.defaultDailyRequestLimit)
           : ""
       );
+      setMonthlyTokenLimitM("");
     }
     setTestResult(null);
     setErrorMsg(null);
@@ -158,6 +164,12 @@ export function AccountModal({
     }
     if (dailyLimit.trim() !== "" && !Number.isNaN(Number(dailyLimit))) {
       cfg.dailyRequestLimit = Number(dailyLimit);
+    }
+    if (providerId === "qwen_cli" && monthlyTokenLimitM.trim() !== "") {
+      const limitM = Number(monthlyTokenLimitM);
+      if (Number.isFinite(limitM) && limitM > 0 && limitM <= 10_000_000) {
+        cfg.monthlyTokenLimit = Math.round(limitM * 1_000_000);
+      }
     }
     if (meta.supportsCustomHttp) {
       if (customJsonPath.trim()) cfg.customJsonPath = customJsonPath.trim();
@@ -479,11 +491,13 @@ export function AccountModal({
             </div>
           )}
 
-          {/* 本机目录自定义 */}
+          {/* 本机目录 / CLI 路径自定义 */}
           {meta.supportsCustomDir && (
             <div>
               <label className={`mb-1 block text-xs font-medium ${labelCls}`}>
-                本机配置 / 日志目录（可选）
+                {providerId === "qwen_token_plan"
+                  ? "自定义 bl CLI 路径（可选）"
+                  : "本机配置 / 日志目录（可选）"}
               </label>
               <input
                 type="text"
@@ -544,7 +558,27 @@ export function AccountModal({
               </div>
             )}
 
-            {(providerId === "claude_code" || providerId === "gemini_cli") && (
+            {providerId === "qwen_cli" && (
+              <div>
+                <label className={`mb-1 block text-xs font-medium ${labelCls}`}>
+                  本月参考上限（百万 Token，可选）
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={monthlyTokenLimitM}
+                  onChange={(e) => setMonthlyTokenLimitM(e.target.value)}
+                  placeholder="留空只统计用量，填如 50 表示 50M"
+                  className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${inputCls}`}
+                />
+              </div>
+            )}
+
+            {(providerId === "claude_code" ||
+              providerId === "gemini_cli" ||
+              providerId === "qwen_cli" ||
+              providerId === "qwen_token_plan") && (
               <div>
                 <label className={`mb-1 block text-xs font-medium ${labelCls}`}>
                   高使用率提醒阈值（%）

@@ -3,9 +3,12 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AccountRecord,
   AntigravityUsageReport,
+  BailianTokenPlanReport,
   ClaudeCodeUsageReport,
+  CodexCliUsageReport,
   GeminiCliUsageReport,
   LocalProbeResult,
+  QwenCliUsageReport,
   SnapshotRecord,
 } from "../types/quota";
 
@@ -219,6 +222,26 @@ export const bridge = {
   ): Promise<AntigravityUsageReport> {
     return invoke<AntigravityUsageReport>("scan_antigravity_usage", {
       customDir: customDir || null,
+    });
+  },
+
+  async scanCodexCliUsage(customDir?: string): Promise<CodexCliUsageReport> {
+    return invoke<CodexCliUsageReport>("scan_codex_cli_usage", {
+      customDir: customDir || null,
+    });
+  },
+
+  async scanQwenCliUsage(customDir?: string): Promise<QwenCliUsageReport> {
+    return invoke<QwenCliUsageReport>("scan_qwen_cli_usage", {
+      customDir: customDir || null,
+    });
+  },
+
+  async fetchBailianTokenPlan(
+    customCliPath?: string
+  ): Promise<BailianTokenPlanReport> {
+    return invoke<BailianTokenPlanReport>("fetch_bailian_token_plan", {
+      customCliPath: customCliPath || null,
     });
   },
 };

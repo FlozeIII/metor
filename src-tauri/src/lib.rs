@@ -453,6 +453,7 @@ pub fn run() {
             )
             .title("Metor Widget")
             .inner_size(WIDGET_EXPANDED_W, WIDGET_EXPANDED_H)
+            .min_inner_size(80.0, 24.0)
             .resizable(false)
             .decorations(false)
             .transparent(true)
@@ -490,7 +491,20 @@ pub fn run() {
                         })
                         .unwrap_or(false);
                     if should_collapse {
-                        let _ = apply_widget_mode(&app_handle, WidgetMode::TopbarCollapsed);
+                        // 在下一帧异步收起，避免在 Windows WM_KILLFOCUS 同步钩子中直接 set_size 失效导致窗口残留大尺寸
+                        let handle_async = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                            let still_expanded = handle_async
+                                .state::<WidgetState>()
+                                .0
+                                .lock()
+                                .map(|st| st.mode == WidgetMode::TopbarExpanded)
+                                .unwrap_or(false);
+                            if still_expanded {
+                                let _ = apply_widget_mode(&handle_async, WidgetMode::TopbarCollapsed);
+                            }
+                        });
                     }
                 }
                 WindowEvent::Moved(pos) => {
@@ -672,6 +686,8 @@ pub fn run() {
             commands::probe::scan_gemini_cli_usage,
             commands::probe::scan_antigravity_usage,
             commands::probe::scan_codex_cli_usage,
+            commands::probe::scan_qwen_cli_usage,
+            commands::bailian::fetch_bailian_token_plan,
         ])
         .run(tauri::generate_context!())
         .expect("启动 Metor 应用失败");

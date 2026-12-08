@@ -11,6 +11,8 @@ export type ProviderId =
   | "claude_code"
   | "antigravity"
   | "codex_cli"
+  | "qwen_cli"
+  | "qwen_token_plan"
   | "gemini_cli"
   | "gemini_api";
 
@@ -40,6 +42,8 @@ export interface AccountConfig {
   windowBudgetUsd?: number;
   /** Gemini CLI 自定义每日请求上限 */
   dailyRequestLimit?: number;
+  /** Qwen Code 可选本月参考 Token 上限（单位：Tokens，留空不计算百分比） */
+  monthlyTokenLimit?: number;
   /** 自定义 HTTP/JSON 适配器字段 */
   customJsonPath?: string;
   customCurrency?: CurrencyCode;
@@ -230,3 +234,45 @@ export interface AntigravityUsageReport {
 }
 
 export type CodexCliUsageReport = AntigravityUsageReport;
+
+export interface BailianTokenPlanReport {
+  cliInstalled: boolean;
+  cliPath: string | null;
+  authenticated: boolean;
+  planTier: string | null;
+  per5hPercent: number | null;
+  per5hResetAt: string | null;
+  per1wPercent: number | null;
+  per1wResetAt: string | null;
+  per1mPercent: number | null;
+  per1mResetAt: string | null;
+  sourceCommand: string | null;
+  note: string;
+}
+
+export interface QwenCliUsageReport {
+  found: boolean;
+  baseDir: string;
+  scannedFiles: number;
+  defaultModel: string | null;
+  usageStatisticsEnabled: boolean | null;
+  window5hRequests: number;
+  window5hTokens: number;
+  window5hResetAt: string | null;
+  todayRequests: number;
+  todayTokens: number;
+  weekRequests: number;
+  weekTokens: number;
+  monthRequests: number;
+  monthTokens: number;
+  daily: Array<{
+    date: string;
+    requests: number;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    estimatedCostUsd: number;
+  }>;
+  note: string;
+}

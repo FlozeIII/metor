@@ -1,4 +1,5 @@
 pub mod autostart;
+pub mod bailian;
 pub mod http;
 pub mod probe;
 pub mod secrets;

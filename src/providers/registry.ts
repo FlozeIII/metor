@@ -15,6 +15,8 @@ import { moonshotProvider } from "./moonshot";
 import { newApiProvider } from "./newApi";
 import { openaiProvider } from "./openai";
 import { openrouterProvider } from "./openrouter";
+import { qwenCliProvider } from "./qwenCli";
+import { qwenTokenPlanProvider } from "./qwenTokenPlan";
 import { siliconflowProvider } from "./siliconflow";
 import type { ProviderAdapter, ProviderMeta } from "./types";
 
@@ -29,6 +31,8 @@ const ADAPTERS: Record<ProviderId, ProviderAdapter> = {
   claude_code: claudeCodeProvider,
   antigravity: antigravityProvider,
   codex_cli: codexCliProvider,
+  qwen_cli: qwenCliProvider,
+  qwen_token_plan: qwenTokenPlanProvider,
   gemini_cli: geminiCliProvider,
   gemini_api: geminiApiProvider,
 };

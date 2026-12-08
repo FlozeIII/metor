@@ -205,7 +205,7 @@ export function ProbeModal({
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
             <span>
-              仅在你的授权下只读扫描常见 AI 环境变量与本机配置文件（DeepSeek / 硅基流动 / Kimi / Claude Code / Antigravity / Codex / Gemini）。勾选后密钥直接加密存入 Windows 凭据管理器。
+              仅在你的授权下只读扫描常见 AI 环境变量与本机配置文件（DeepSeek / 硅基流动 / Kimi / Claude Code / Antigravity / Codex / Qwen Code / 百炼 Token Plan / Gemini）。勾选后密钥直接加密存入 Windows 凭据管理器。
             </span>
           </div>
 

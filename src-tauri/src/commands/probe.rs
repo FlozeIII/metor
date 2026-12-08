@@ -1,5 +1,5 @@
 use crate::commands::secrets::secret_set;
-use chrono::{DateTime, Duration, Local, Utc};
+use chrono::{DateTime, Datelike, Duration, Local, Utc};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -139,6 +139,27 @@ pub struct CodexCliUsageReport {
     pub note: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QwenCliUsageReport {
+    pub found: bool,
+    pub base_dir: String,
+    pub scanned_files: usize,
+    pub default_model: Option<String>,
+    pub usage_statistics_enabled: Option<bool>,
+    pub window_5h_requests: u64,
+    pub window_5h_tokens: u64,
+    pub window_5h_reset_at: Option<String>,
+    pub today_requests: u64,
+    pub today_tokens: u64,
+    pub week_requests: u64,
+    pub week_tokens: u64,
+    pub month_requests: u64,
+    pub month_tokens: u64,
+    pub daily: Vec<DailyTokenUsage>,
+    pub note: String,
+}
+
 struct DiscoveredSecret {
     import_source_id: String,
     env_name: String,
@@ -239,6 +260,28 @@ fn collect_antigravity_transcripts(brain_dir: &Path, max_age_days: i64) -> Vec<P
                     results.push(transcript);
                 }
             }
+        }
+    }
+    results
+}
+
+/// 只读列出 Qwen CLI `~/.qwen/usage` 下符合 `token-usage-*.jsonl` 命名的日志文件
+fn collect_qwen_token_usage_files(dir: &Path) -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return results;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let name_lower = name.to_ascii_lowercase();
+        if name_lower.starts_with("token-usage-") && name_lower.ends_with(".jsonl") {
+            results.push(path);
         }
     }
     results
@@ -593,6 +636,48 @@ fn probe_local_environment_sync() -> Result<LocalProbeResult, String> {
                 detail: format!("近 30 天发现 {} 个 Codex 会话日志", files.len()),
             });
         }
+
+        // 5. 检测 Qwen CLI 本地目录：~/.qwen/usage 下的 token-usage-*.jsonl，或 ~/.qwen/settings.json
+        let qwen_dir = home.join(".qwen");
+        let qwen_usage_dir = qwen_dir.join("usage");
+        let qwen_token_logs = if qwen_usage_dir.exists() {
+            collect_qwen_token_usage_files(&qwen_usage_dir)
+        } else {
+            Vec::new()
+        };
+        let has_qwen_settings = qwen_dir.join("settings.json").exists();
+        if !qwen_token_logs.is_empty() || has_qwen_settings {
+            let mut parts = Vec::new();
+            if !qwen_token_logs.is_empty() {
+                parts.push(format!("{} 个 token-usage 日志", qwen_token_logs.len()));
+            }
+            if has_qwen_settings {
+                parts.push("settings.json".to_string());
+            }
+            let detected_path = if qwen_usage_dir.exists() {
+                &qwen_usage_dir
+            } else {
+                &qwen_dir
+            };
+            local_tools.push(DetectedToolDir {
+                tool_id: "qwen_cli_dir".to_string(),
+                suggested_provider: "qwen_cli".to_string(),
+                label: "Qwen Code 本地用量".to_string(),
+                path: detected_path.to_string_lossy().to_string(),
+                detail: format!("检测到 {}", parts.join(" + ")),
+            });
+        }
+    }
+
+    // 6. 检测阿里云百炼官方 CLI (bl)，用于查询个人版 Token Plan 官方 5h/周/月剩余百分比
+    if let Some(bl_path) = crate::commands::bailian::detect_bailian_cli_path(None) {
+        local_tools.push(DetectedToolDir {
+            tool_id: "bailian_cli_bin".to_string(),
+            suggested_provider: "qwen_token_plan".to_string(),
+            label: "千问 Token Plan 官方额度".to_string(),
+            path: bl_path.to_string_lossy().to_string(),
+            detail: "检测到阿里云百炼 CLI (bl)，可拉取 5h/周/月官方精确百分比".to_string(),
+        });
     }
 
     Ok(LocalProbeResult {
@@ -1253,7 +1338,11 @@ fn scan_antigravity_usage_sync(
     let today_entry = daily_map.get(&today_str);
     let today_requests = today_entry.map(|e| e.requests).unwrap_or(0);
     let today_tokens = today_entry
-        .map(|e| e.input_tokens + e.output_tokens + e.cache_read_tokens)
+        .map(|e| {
+            e.input_tokens
+                .saturating_add(e.output_tokens)
+                .saturating_add(e.cache_read_tokens)
+        })
         .unwrap_or(0);
 
     let mut week_requests = 0u64;
@@ -1420,7 +1509,11 @@ fn scan_codex_cli_usage_sync(custom_dir: Option<String>) -> Result<CodexCliUsage
     let today_entry = daily_map.get(&today_str);
     let today_requests = today_entry.map(|e| e.requests).unwrap_or(0);
     let today_tokens = today_entry
-        .map(|e| e.input_tokens + e.output_tokens + e.cache_read_tokens)
+        .map(|e| {
+            e.input_tokens
+                .saturating_add(e.output_tokens)
+                .saturating_add(e.cache_read_tokens)
+        })
         .unwrap_or(0);
 
     let mut week_requests = 0u64;
@@ -1449,5 +1542,327 @@ fn scan_codex_cli_usage_sync(custom_dir: Option<String>) -> Result<CodexCliUsage
         week_tokens,
         daily,
         note: "来自本机 ~/.codex/sessions 会话日志只读统计".to_string(),
+    })
+}
+
+#[tauri::command]
+pub async fn scan_qwen_cli_usage(
+    custom_dir: Option<String>,
+) -> Result<QwenCliUsageReport, String> {
+    tokio::task::spawn_blocking(move || scan_qwen_cli_usage_sync(custom_dir))
+        .await
+        .map_err(|e| format!("扫描 Qwen Code 日志异常: {e}"))?
+}
+
+fn expand_tilde_path(raw: &str, home: &Path) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
+        return home.join(rest);
+    }
+    PathBuf::from(trimmed)
+}
+
+fn scan_qwen_cli_usage_sync(custom_dir: Option<String>) -> Result<QwenCliUsageReport, String> {
+    let home = dirs::home_dir().ok_or_else(|| "无法定位用户主目录".to_string())?;
+
+    // 路径兼容：支持 ~ 展开，允许传入 ~/.qwen、~/.qwen/usage，或直接包含 token-usage-*.jsonl 的目录
+    let (qwen_root, usage_dir) = match custom_dir.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => {
+            let p = expand_tilde_path(&raw, &home);
+            let is_usage_dir_name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.eq_ignore_ascii_case("usage"))
+                .unwrap_or(false);
+            if is_usage_dir_name || !collect_qwen_token_usage_files(&p).is_empty() {
+                let root = p
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| p.clone());
+                (root, p)
+            } else {
+                let usage = p.join("usage");
+                (p, usage)
+            }
+        }
+        None => {
+            let root = home.join(".qwen");
+            let usage = root.join("usage");
+            (root, usage)
+        }
+    };
+
+    if !qwen_root.exists() && !usage_dir.exists() {
+        return Ok(QwenCliUsageReport {
+            found: false,
+            base_dir: usage_dir.to_string_lossy().to_string(),
+            scanned_files: 0,
+            default_model: None,
+            usage_statistics_enabled: None,
+            window_5h_requests: 0,
+            window_5h_tokens: 0,
+            window_5h_reset_at: None,
+            today_requests: 0,
+            today_tokens: 0,
+            week_requests: 0,
+            week_tokens: 0,
+            month_requests: 0,
+            month_tokens: 0,
+            daily: Vec::new(),
+            note: format!("未在本机找到 Qwen Code 目录（{}）", usage_dir.display()),
+        });
+    }
+
+    // 严格隐私白名单：只读 settings.json 中的默认模型与用量统计开关，绝不触碰任何凭据字段
+    let mut default_model: Option<String> = None;
+    let mut usage_statistics_enabled: Option<bool> = None;
+    if let Ok(raw) = fs::read_to_string(qwen_root.join("settings.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+            usage_statistics_enabled = v
+                .get("privacy")
+                .and_then(|p| p.get("usageStatisticsEnabled"))
+                .and_then(Value::as_bool);
+            default_model = v
+                .get("model")
+                .and_then(|m| m.get("name"))
+                .and_then(Value::as_str)
+                .or_else(|| v.get("model").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+        }
+    }
+
+    let now_utc = Utc::now();
+    let now_local = Local::now();
+    let cutoff_5h = now_utc - Duration::hours(5);
+    let today_str = now_local.format("%Y-%m-%d").to_string();
+    let current_month_str = now_local.format("%Y-%m").to_string();
+
+    // 只精确扫描当月与上月两个按月日志文件，绝不读取 usage_record.jsonl
+    let cur_year = now_local.year();
+    let cur_month = now_local.month();
+    let (prev_year, prev_month) = if cur_month == 1 {
+        (cur_year - 1, 12)
+    } else {
+        (cur_year, cur_month - 1)
+    };
+    let cur_file = format!("token-usage-{cur_year:04}-{cur_month:02}.jsonl");
+    let prev_file = format!("token-usage-{prev_year:04}-{prev_month:02}.jsonl");
+
+    let mut files: Vec<PathBuf> = Vec::new();
+    for name in [cur_file, prev_file] {
+        let path = usage_dir.join(&name);
+        if path.is_file() {
+            files.push(path);
+        }
+    }
+
+    let mut daily_map: BTreeMap<String, DailyTokenUsage> = BTreeMap::new();
+    for i in (0..7).rev() {
+        let d = (now_local - Duration::days(i)).format("%Y-%m-%d").to_string();
+        daily_map.insert(
+            d.clone(),
+            DailyTokenUsage {
+                date: d,
+                requests: 0,
+                input_tokens: 0,
+                output_tokens: 0,
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+                estimated_cost_usd: 0.0,
+            },
+        );
+    }
+
+    let mut window_5h_requests = 0u64;
+    let mut window_5h_tokens = 0u64;
+    let mut earliest_5h: Option<DateTime<Utc>> = None;
+    let mut month_requests = 0u64;
+    let mut month_tokens = 0u64;
+    let mut seen_keys: HashSet<String> = HashSet::new();
+    let mut last_seen_model: Option<String> = None;
+
+    for path in &files {
+        let Ok(file) = File::open(path) else {
+            continue;
+        };
+        let reader = BufReader::new(file);
+        for line in reader.lines().filter_map(Result::ok) {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+
+            let Some(ts_str) = v
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let Ok(ts_fixed) = DateTime::parse_from_rfc3339(ts_str) else {
+                continue;
+            };
+            let ts_utc = ts_fixed.with_timezone(&Utc);
+            let ts_local = ts_utc.with_timezone(&Local);
+
+            let input = v.get("inputTokens").and_then(Value::as_u64).unwrap_or(0);
+            let output = v.get("outputTokens").and_then(Value::as_u64).unwrap_or(0);
+            let cached = v.get("cachedTokens").and_then(Value::as_u64).unwrap_or(0);
+            let raw_total = v.get("totalTokens").and_then(Value::as_u64).unwrap_or(0);
+            // cachedTokens 已包含在 inputTokens 内，thoughtsTokens 已包含在 outputTokens 内；
+            // totalTokens 与 input+output 取较大值，避免异常日志导致日合计大于月合计
+            let sum_io = input.saturating_add(output);
+            let total_tokens = raw_total.max(sum_io);
+            if total_tokens == 0 {
+                continue;
+            }
+
+            // 确认时间戳与用量合法后再登记去重键，避免坏行提前占坑导致后续合法记录被误跳
+            let id = v
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let execution_id = v
+                .get("executionId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let dedup_key = if let Some(id) = id {
+                Some(id.to_string())
+            } else {
+                execution_id.map(|exec| format!("{exec}|{ts_str}"))
+            };
+            if let Some(key) = dedup_key {
+                if !seen_keys.insert(key) {
+                    continue;
+                }
+            }
+
+            if let Some(model) = v
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                last_seen_model = Some(model.to_string());
+            }
+
+            let record_month = v
+                .get("localMonth")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| ts_local.format("%Y-%m").to_string());
+            let record_date = v
+                .get("localDate")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| ts_local.format("%Y-%m-%d").to_string());
+
+            if record_month == current_month_str {
+                month_requests += 1;
+                month_tokens = month_tokens.saturating_add(total_tokens);
+            }
+
+            if ts_utc >= cutoff_5h {
+                window_5h_requests += 1;
+                window_5h_tokens = window_5h_tokens.saturating_add(total_tokens);
+                earliest_5h = Some(match earliest_5h {
+                    Some(prev) => prev.min(ts_utc),
+                    None => ts_utc,
+                });
+            }
+
+            // daily_map 仅预填充最近 7 个本地日历日，直接按日期归入即可
+            if let Some(entry) = daily_map.get_mut(&record_date) {
+                // 防缓存双算：inputTokens 已含 cachedTokens，拆出未缓存部分再合计
+                let cache_read = cached.min(input);
+                let uncached_in = input.saturating_sub(cache_read);
+                let base_sum = uncached_in
+                    .saturating_add(cache_read)
+                    .saturating_add(output);
+                let extra = total_tokens.saturating_sub(base_sum);
+                entry.requests += 1;
+                entry.input_tokens = entry.input_tokens.saturating_add(uncached_in);
+                entry.cache_read_tokens = entry
+                    .cache_read_tokens
+                    .saturating_add(cache_read);
+                entry.output_tokens = entry
+                    .output_tokens
+                    .saturating_add(output)
+                    .saturating_add(extra);
+            }
+        }
+    }
+
+    if default_model.is_none() {
+        default_model = last_seen_model;
+    }
+
+    let today_entry = daily_map.get(&today_str);
+    let today_requests = today_entry.map(|e| e.requests).unwrap_or(0);
+    let today_tokens = today_entry
+        .map(|e| {
+            e.input_tokens
+                .saturating_add(e.output_tokens)
+                .saturating_add(e.cache_read_tokens)
+        })
+        .unwrap_or(0);
+
+    let mut week_requests = 0u64;
+    let mut week_tokens = 0u64;
+    let daily: Vec<DailyTokenUsage> = daily_map
+        .into_values()
+        .map(|item| {
+            week_requests += item.requests;
+            week_tokens = week_tokens
+                .saturating_add(item.input_tokens)
+                .saturating_add(item.output_tokens)
+                .saturating_add(item.cache_read_tokens);
+            item
+        })
+        .collect();
+
+    let window_5h_reset_at = earliest_5h.map(|t| (t + Duration::hours(5)).to_rfc3339());
+
+    let note = if usage_statistics_enabled == Some(false)
+        && month_requests == 0
+        && week_requests == 0
+    {
+        "检测到 ~/.qwen/settings.json 已关闭 usageStatisticsEnabled，请在 Qwen Code 设置中开启后再刷新"
+            .to_string()
+    } else {
+        "来自本机 ~/.qwen/usage 按月日志只读统计（官方剩余订阅额度未通过普通 API 开放）".to_string()
+    };
+
+    Ok(QwenCliUsageReport {
+        found: true,
+        base_dir: usage_dir.to_string_lossy().to_string(),
+        scanned_files: files.len(),
+        default_model,
+        usage_statistics_enabled,
+        window_5h_requests,
+        window_5h_tokens,
+        window_5h_reset_at,
+        today_requests,
+        today_tokens,
+        week_requests,
+        week_tokens,
+        month_requests,
+        month_tokens,
+        daily,
+        note,
     })
 }

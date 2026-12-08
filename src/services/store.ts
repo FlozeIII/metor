@@ -53,6 +53,11 @@ export function formatCountdown(iso: string | null | undefined): string | null {
   const mins = Math.floor(diffMs / 60_000);
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours > 0 ? `${days} 天 ${remHours}h 后重置` : `${days} 天后重置`;
+  }
   if (hours > 0) return `${hours}h ${remMins}m 后重置`;
   return `${Math.max(1, remMins)}m 后重置`;
 }
@@ -142,6 +147,33 @@ export function findDuplicateAccounts(accounts: AccountRecord[]): AccountRecord[
     } else if (acc.providerId === "codex_cli") {
       const p = (cfg.customDir || "").trim().replace(/\//g, "\\").toLowerCase();
       identity = !p || p.endsWith("\\.codex\\sessions") ? "default" : p;
+    } else if (acc.providerId === "qwen_cli") {
+      const p = (cfg.customDir || "")
+        .trim()
+        .replace(/\//g, "\\")
+        .replace(/\\+$/, "")
+        .toLowerCase();
+      identity =
+        !p ||
+        p === "~\\.qwen" ||
+        p === "~\\.qwen\\usage" ||
+        p.endsWith("\\.qwen") ||
+        p.endsWith("\\.qwen\\usage")
+          ? "default"
+          : p;
+    } else if (acc.providerId === "qwen_token_plan") {
+      const p = (cfg.customDir || "")
+        .trim()
+        .replace(/\//g, "\\")
+        .replace(/\\+$/, "")
+        .toLowerCase();
+      identity =
+        !p ||
+        p.endsWith("\\.bailian\\bin\\bl.exe") ||
+        p.endsWith("\\bailian\\bl.exe") ||
+        p.endsWith("\\npm\\bl.cmd")
+          ? "default"
+          : p;
     } else if (acc.providerId === "gemini_cli") {
       const p = (cfg.customDir || "").trim().replace(/\//g, "\\").toLowerCase();
       identity = !p || p.endsWith("\\.gemini") ? "default" : p;

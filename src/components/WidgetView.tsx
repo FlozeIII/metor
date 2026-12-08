@@ -301,12 +301,12 @@ export function WidgetView({
         ? `AI · ${enabledAccounts.length}`
         : "Metor";
 
-  // 形态 A：PearUI 顶栏下方灵动挂件胶囊（零溢出外阴影，干净无灰框）
+  // 形态 A：PearUI 顶栏下方灵动挂件胶囊（锁死精确像素尺寸，杜绝窗口缩放竞态时被拉伸变形）
   if (mode === "topbar_collapsed") {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-transparent p-0.5 select-none">
+      <div className="flex h-screen w-screen items-start justify-center bg-transparent pt-0.5 select-none">
         <div
-          className={`group flex h-full w-full items-center justify-between rounded-full border px-2 backdrop-blur-xl transition-colors ${
+          className={`group flex h-[28px] w-[120px] items-center justify-between rounded-full border px-2 backdrop-blur-xl transition-colors ${
             isLight
               ? "border-slate-300/70 bg-white/88 ring-1 ring-inset ring-white/80 text-slate-800 hover:bg-white/95"
               : "border-white/20 bg-slate-900/86 text-slate-100 hover:bg-slate-900/95"
