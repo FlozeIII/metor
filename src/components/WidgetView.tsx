@@ -1,9 +1,9 @@
 import {
   AlertTriangle,
-  ChevronUp,
   Clock,
   FolderSearch,
   GripVertical,
+  KeyRound,
   LayoutPanelTop,
   Loader2,
   Monitor,
@@ -36,7 +36,12 @@ import type {
   ParsedSnapshot,
 } from "../types/quota";
 
-type WidgetMode = "desktop" | "topbar_collapsed" | "topbar_expanded";
+type WidgetMode =
+  | "desktop"
+  | "topbar_collapsed"
+  | "topbar_expanded"
+  | "pearui_hidden"
+  | "pearui_expanded";
 
 interface WidgetViewProps {
   accounts: AccountRecord[];
@@ -97,7 +102,9 @@ export function WidgetView({
         if (
           m === "desktop" ||
           m === "topbar_collapsed" ||
-          m === "topbar_expanded"
+          m === "topbar_expanded" ||
+          m === "pearui_hidden" ||
+          m === "pearui_expanded"
         ) {
           setMode(m);
         }
@@ -109,12 +116,19 @@ export function WidgetView({
     return () => unlisten?.();
   }, []);
 
-  // 顶栏展开态按 Esc 快捷收起
+  // 同步 Windows 11 原生 DWM Acrylic 明暗材质
   useEffect(() => {
-    if (mode !== "topbar_expanded") return;
+    void bridge.setWidgetBackdropTheme(!isLight);
+  }, [isLight]);
+
+  // 顶栏展开态（独立胶囊或 PearUI 融合下拉）按 Esc 快捷收起
+  useEffect(() => {
+    if (mode !== "topbar_expanded" && mode !== "pearui_expanded") return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        void switchMode("topbar_collapsed");
+        void switchMode(
+          mode === "pearui_expanded" ? "pearui_hidden" : "topbar_collapsed"
+        );
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -283,16 +297,24 @@ export function WidgetView({
   };
 
   const surfaceClass = isLight
-    ? "bg-white/88 border-slate-300/65 ring-1 ring-inset ring-white/80 text-slate-800"
-    : "bg-slate-900/88 border-white/18 ring-1 ring-inset ring-white/8 text-slate-100";
-  const dividerClass = isLight ? "border-slate-200/80" : "border-white/10";
-  const divideColorClass = isLight ? "divide-slate-200/80" : "divide-white/10";
-  const subTextClass = isLight ? "text-slate-500" : "text-slate-400";
-  const mutedTextClass = isLight ? "text-slate-400" : "text-slate-500";
-  const iconBtnClass = isLight
-    ? "text-slate-500 hover:bg-slate-900/8 hover:text-slate-800"
-    : "text-slate-400 hover:bg-white/10 hover:text-slate-100";
-  const trackBgClass = isLight ? "bg-slate-400/25" : "bg-white/12";
+    ? "bg-[#f5f6f8]/74 ring-1 ring-inset ring-white/80 text-[#1d1d1f]"
+    : "bg-[#1c1c1e]/76 ring-1 ring-inset ring-white/12 text-[#f5f5f7]";
+  const groupCardClass = isLight
+    ? "rounded-[12px] bg-white/65 ring-1 ring-black/[0.045] shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+    : "rounded-[12px] bg-white/[0.065] ring-1 ring-white/[0.08]";
+  const dividerClass = isLight ? "border-black/[0.06]" : "border-white/[0.08]";
+  const divideColorClass = isLight
+    ? "divide-black/[0.055]"
+    : "divide-white/[0.075]";
+  const rowHoverClass = isLight
+    ? "hover:bg-black/[0.035]"
+    : "hover:bg-white/[0.06]";
+  const subTextClass = isLight ? "text-black/52" : "text-white/55";
+  const mutedTextClass = isLight ? "text-black/38" : "text-white/40";
+  const circleBtnClass = isLight
+    ? "bg-black/[0.045] text-black/65 hover:bg-black/[0.09] hover:text-black"
+    : "bg-white/[0.09] text-white/75 hover:bg-white/[0.16] hover:text-white";
+  const trackBgClass = isLight ? "bg-black/[0.08]" : "bg-white/[0.12]";
 
   const pillLabel =
     summary.balanceAccountCount > 0
@@ -301,7 +323,12 @@ export function WidgetView({
         ? `AI · ${enabledAccounts.length}`
         : "Metor";
 
-  // 形态 A：PearUI 顶栏下方灵动挂件胶囊（锁死精确像素尺寸，杜绝窗口缩放竞态时被拉伸变形）
+  // PearUI 原生融合隐藏态：窗口由 Rust 隐藏，此处不渲染任何可见元素
+  if (mode === "pearui_hidden") {
+    return <div className="h-screen w-screen bg-transparent" />;
+  }
+
+  // 形态 A：独立悬浮小胶囊（锁死精确像素尺寸，杜绝窗口缩放竞态时被拉伸变形）
   if (mode === "topbar_collapsed") {
     return (
       <div className="flex h-screen w-screen items-start justify-center bg-transparent pt-0.5 select-none">
@@ -345,38 +372,60 @@ export function WidgetView({
     );
   }
 
-  // 形态 B：展开面板（可能是「顶栏下拉态」或「桌面常驻卡片态」）
-  const isTopbarDropdown = mode === "topbar_expanded";
+  // 形态 B：展开面板（可能是「顶栏下拉态」「PearUI 下拉态」或「桌面常驻卡片态」）
+  const isTopbarDropdown =
+    mode === "topbar_expanded" || mode === "pearui_expanded";
+  const collapseTarget: WidgetMode =
+    mode === "pearui_expanded" || settings.pearuiEnabled
+      ? "pearui_hidden"
+      : "topbar_collapsed";
   const detectedCount =
     (probeData?.envVars.length ?? 0) + (probeData?.localTools.length ?? 0);
   const showingProbe = enabledAccounts.length === 0 || showProbeInline;
 
   return (
-    <div className="flex h-screen w-screen flex-col p-0.5 bg-transparent select-none">
+    <div className="flex h-screen w-screen flex-col bg-transparent select-none">
       <div
-        className={`flex h-full w-full flex-col overflow-hidden rounded-[18px] border backdrop-blur-2xl ${surfaceClass}`}
+        className={`flex h-full w-full flex-col overflow-hidden ${
+          isTopbarDropdown ? "rounded-[12px]" : "rounded-[14px]"
+        } backdrop-blur-2xl ${surfaceClass}`}
       >
-        {/* 顶栏：左侧拖拽区与右侧按钮区严格分离 */}
+        {/* PearUI / macOS 控制中心风格顶栏：克制、圆润、低视觉噪音 */}
         <div
-          className={`flex items-center justify-between border-b px-4 py-2.5 ${dividerClass}`}
+          className={`flex items-center justify-between border-b px-3.5 py-2.5 ${dividerClass}`}
         >
           <div
             data-tauri-drag-region
-            className="flex min-w-0 flex-1 cursor-grab items-baseline gap-2 py-0.5 active:cursor-grabbing"
+            className="flex min-w-0 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing"
             title="按住拖动位置"
           >
-            <span className="text-xs font-medium tracking-wide pointer-events-none">
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full pointer-events-none ${
+                summary.errorCount > 0
+                  ? "bg-[#ff3b30]"
+                  : enabledAccounts.length > 0
+                    ? "bg-[#34c759]"
+                    : "bg-black/25 dark:bg-white/30"
+              }`}
+            />
+            <span className="text-[13px] font-semibold tracking-[-0.01em] pointer-events-none">
               Metor
             </span>
             {summary.balanceAccountCount > 0 && (
-              <span className="text-lg font-normal tabular-nums tracking-tight pointer-events-none">
+              <span
+                className={`rounded-full px-2 py-0.5 text-[13px] font-semibold tabular-nums tracking-tight pointer-events-none ${
+                  isLight
+                    ? "bg-black/[0.05] text-[#1d1d1f]"
+                    : "bg-white/[0.1] text-[#f5f5f7]"
+                }`}
+              >
                 {summary.formattedTotal}
               </span>
             )}
           </div>
 
           <div
-            className="flex shrink-0 items-center gap-0.5"
+            className="flex shrink-0 items-center gap-1.5"
             onMouseDown={stopDrag}
           >
             <button
@@ -384,112 +433,72 @@ export function WidgetView({
               onClick={() => void handleQuickRefresh()}
               disabled={refreshingAll}
               title="刷新全部"
-              className={`rounded-lg p-1.5 transition-colors cursor-pointer disabled:opacity-40 ${iconBtnClass}`}
+              className={`flex h-[26px] w-[26px] items-center justify-center rounded-full transition-colors cursor-pointer disabled:opacity-40 ${circleBtnClass}`}
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshingAll ? "animate-spin text-sky-500" : ""}`}
+                className={`h-3 w-3 ${refreshingAll ? "animate-spin text-[#007aff]" : ""}`}
               />
             </button>
             <button
               type="button"
               onClick={() => void toggleTheme()}
-              title={isLight ? "切换为深色玻璃" : "切换为浅色晴空玻璃"}
-              className={`rounded-lg p-1.5 transition-colors cursor-pointer ${iconBtnClass}`}
+              title={isLight ? "切换为深色毛玻璃" : "切换为浅色毛玻璃"}
+              className={`flex h-[26px] w-[26px] items-center justify-center rounded-full transition-colors cursor-pointer ${circleBtnClass}`}
             >
               {isLight ? (
-                <Moon className="h-3.5 w-3.5" />
+                <Moon className="h-3 w-3" />
               ) : (
-                <Sun className="h-3.5 w-3.5" />
+                <Sun className="h-3 w-3" />
               )}
             </button>
-
-            {isTopbarDropdown ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void switchMode("desktop")}
-                  title="切换为桌面常驻卡片模式"
-                  className={`rounded-lg p-1.5 transition-colors cursor-pointer ${iconBtnClass}`}
-                >
-                  <Monitor className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenManager("settings")}
-                  title="打开全局设置与开机自启"
-                  className={`rounded-lg p-1.5 transition-colors cursor-pointer ${iconBtnClass}`}
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void switchMode("topbar_collapsed")}
-                  title="收起回顶栏"
-                  className={`rounded-lg p-1.5 transition-colors cursor-pointer ${iconBtnClass}`}
-                >
-                  <ChevronUp className="h-3.5 w-3.5" />
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void togglePinned()}
-                  title={
-                    pinned
-                      ? "当前始终置顶（点击取消置顶）"
-                      : "当前普通层级不挡其他软件（点击始终置顶）"
-                  }
-                  className={`rounded-lg p-1.5 transition-colors cursor-pointer ${
-                    pinned
-                      ? isLight
-                        ? "text-sky-600 hover:bg-sky-500/10"
-                        : "text-sky-400 hover:bg-white/10"
-                      : iconBtnClass
-                  }`}
-                >
-                  {pinned ? (
-                    <Pin className="h-3.5 w-3.5" />
-                  ) : (
-                    <PinOff className="h-3.5 w-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenManager("settings")}
-                  title="打开全局设置与开机自启"
-                  className={`rounded-lg p-1.5 transition-colors cursor-pointer ${iconBtnClass}`}
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void switchMode("topbar_collapsed")}
-                  title="贴合到 PearUI 顶栏（点一下浮出）"
-                  className={`rounded-lg p-1.5 transition-colors cursor-pointer ${iconBtnClass}`}
-                >
-                  <LayoutPanelTop className="h-3.5 w-3.5" />
-                </button>
-              </>
+            {!isTopbarDropdown && (
+              <button
+                type="button"
+                onClick={() => void togglePinned()}
+                title={
+                  pinned
+                    ? "当前始终置顶（点击取消置顶）"
+                    : "当前普通层级不挡其他软件（点击始终置顶）"
+                }
+                className={`flex h-[26px] w-[26px] items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  pinned
+                    ? "bg-[#007aff]/15 text-[#007aff]"
+                    : circleBtnClass
+                }`}
+              >
+                {pinned ? (
+                  <Pin className="h-3 w-3" />
+                ) : (
+                  <PinOff className="h-3 w-3" />
+                )}
+              </button>
             )}
+            <button
+              type="button"
+              onClick={() => void handleOpenManager("settings")}
+              title="打开全局设置与 PearUI 融合配置"
+              className={`flex h-[26px] w-[26px] items-center justify-center rounded-full transition-colors cursor-pointer ${circleBtnClass}`}
+            >
+              <Settings className="h-3 w-3" />
+            </button>
           </div>
         </div>
 
         {/* 轻提示 Toast */}
         {toast && (
           <div
-            className={`mx-3.5 mt-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
+            className={`mx-3 mt-2 rounded-[10px] px-2.5 py-1.5 text-[11px] font-medium ${
               toast.kind === "err"
                 ? isLight
-                  ? "bg-rose-500/12 text-rose-700"
-                  : "bg-rose-500/20 text-rose-200"
+                  ? "bg-[#ff3b30]/12 text-[#d70015]"
+                  : "bg-[#ff453a]/20 text-[#ff9f9a]"
                 : toast.kind === "ok"
                   ? isLight
-                    ? "bg-emerald-500/12 text-emerald-700"
-                    : "bg-emerald-500/20 text-emerald-200"
+                    ? "bg-[#34c759]/14 text-[#1f7a37]"
+                    : "bg-[#30d158]/20 text-[#7ae593]"
                   : isLight
-                    ? "bg-sky-500/12 text-sky-700"
-                    : "bg-sky-500/20 text-sky-200"
+                    ? "bg-[#007aff]/12 text-[#0055cc]"
+                    : "bg-[#0a84ff]/20 text-[#8ec5ff]"
             }`}
           >
             {toast.text}
@@ -499,30 +508,30 @@ export function WidgetView({
         {/* 重复项一键清理条 */}
         {duplicateList.length > 0 && (
           <div
-            className={`mx-3.5 mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
+            className={`mx-3 mt-2 flex items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-[11px] ${
               isLight
-                ? "bg-amber-500/14 text-amber-800"
-                : "bg-amber-500/20 text-amber-200"
+                ? "bg-[#ff9500]/14 text-[#b25000]"
+                : "bg-[#ff9f0a]/20 text-[#ffd08a]"
             }`}
           >
             <span>检测到 {duplicateList.length} 条重复项</span>
             <button
               type="button"
               onClick={() => void handleDeduplicate()}
-              className="shrink-0 rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-amber-600 cursor-pointer"
+              className="shrink-0 rounded-full bg-[#ff9500] px-2.5 py-0.5 text-[10px] font-medium text-white hover:bg-[#e68600] cursor-pointer"
             >
               一键去重
             </button>
           </div>
         )}
 
-        {/* 主列表区 */}
-        <div className="flex-1 overflow-y-auto px-4 py-2">
+        {/* 主列表区：Apple Inset Grouped 圆角分组磨砂卡片 + 隐形细滚动条 */}
+        <div className="pear-scroll flex-1 overflow-y-auto px-3 py-2.5">
           {showingProbe ? (
-            <div className="space-y-2 py-1">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-medium">
-                  <Sparkles className="h-3.5 w-3.5 text-sky-500" />
+            <div className={`overflow-hidden p-3 ${groupCardClass}`}>
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Sparkles className="h-3.5 w-3.5 text-[#007aff]" />
                   <span>本机 AI 工具自动发现</span>
                 </div>
                 {enabledAccounts.length > 0 && (
@@ -531,16 +540,16 @@ export function WidgetView({
                     onClick={() => setShowProbeInline(false)}
                     className={`text-[11px] hover:underline cursor-pointer ${subTextClass}`}
                   >
-                    返回列表
+                    返回
                   </button>
                 )}
               </div>
 
               {probing ? (
                 <div
-                  className={`flex items-center justify-center gap-2 py-10 text-xs ${subTextClass}`}
+                  className={`flex items-center justify-center gap-2 py-8 text-xs ${subTextClass}`}
                 >
-                  <Loader2 className="h-4 w-4 animate-spin text-sky-500" />
+                  <Loader2 className="h-4 w-4 animate-spin text-[#007aff]" />
                   正在扫描本机配置...
                 </div>
               ) : detectedCount > 0 && probeData ? (
@@ -548,7 +557,7 @@ export function WidgetView({
                   {probeData.envVars.map((item) => (
                     <div
                       key={item.importSourceId}
-                      className="flex items-center justify-between gap-2 py-2.5"
+                      className="flex items-center justify-between gap-2 py-2"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-medium">
@@ -562,7 +571,7 @@ export function WidgetView({
                         type="button"
                         disabled={importingKey === item.importSourceId}
                         onClick={() => void handleQuickImportSecret(item)}
-                        className="shrink-0 rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer"
+                        className="shrink-0 rounded-full bg-[#007aff] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0066d6] disabled:opacity-50 cursor-pointer"
                       >
                         {importingKey === item.importSourceId ? "接入中" : "接入"}
                       </button>
@@ -572,7 +581,7 @@ export function WidgetView({
                   {probeData.localTools.map((tool) => (
                     <div
                       key={tool.toolId}
-                      className="flex items-center justify-between gap-2 py-2.5"
+                      className="flex items-center justify-between gap-2 py-2"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-medium">
@@ -586,7 +595,7 @@ export function WidgetView({
                         type="button"
                         disabled={importingKey === tool.toolId}
                         onClick={() => void handleQuickImportTool(tool)}
-                        className="shrink-0 rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer"
+                        className="shrink-0 rounded-full bg-[#007aff] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0066d6] disabled:opacity-50 cursor-pointer"
                       >
                         {importingKey === tool.toolId ? "接入中" : "接入"}
                       </button>
@@ -594,7 +603,7 @@ export function WidgetView({
                   ))}
                 </div>
               ) : (
-                <div className="py-10 text-center">
+                <div className="py-8 text-center">
                   <FolderSearch
                     className={`mx-auto h-6 w-6 ${mutedTextClass}`}
                   />
@@ -604,7 +613,7 @@ export function WidgetView({
                   <button
                     type="button"
                     onClick={() => void bridge.openManagerWindow("overview")}
-                    className="mt-3 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 cursor-pointer"
+                    className="mt-3 rounded-full bg-[#007aff] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#0066d6] cursor-pointer"
                   >
                     手动添加账号
                   </button>
@@ -612,7 +621,9 @@ export function WidgetView({
               )}
             </div>
           ) : (
-            <div className={`divide-y ${divideColorClass}`}>
+            <div
+              className={`overflow-hidden divide-y ${divideColorClass} ${groupCardClass}`}
+            >
               {enabledAccounts.map((acc) => {
                 const provider = getProvider(acc.providerId).meta;
                 const cfg = parseAccountConfig(acc.configJson);
@@ -659,23 +670,37 @@ export function WidgetView({
                     : null;
 
                 return (
-                  <div key={acc.id} className="group py-2.5">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
+                  <div
+                    key={acc.id}
+                    className={`group px-3 py-2 transition-colors ${rowHoverClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className="h-1.5 w-1.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: provider.accentColor }}
-                        />
-                        <span className="truncate text-xs font-medium">
+                          className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full"
+                          style={{
+                            backgroundColor: `${provider.accentColor}22`,
+                          }}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: provider.accentColor }}
+                          />
+                        </span>
+                        <span className="truncate text-[12px] font-medium tracking-[-0.01em]">
                           {acc.name}
                         </span>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1">
                         {!isErr && payload && (
                           <span
-                            className={`text-sm font-normal tabular-nums ${
-                              isWarn ? "text-amber-600 font-medium" : ""
+                            className={`text-[13px] font-semibold tabular-nums tracking-[-0.01em] ${
+                              isWarn
+                                ? isLight
+                                  ? "text-[#d97706]"
+                                  : "text-[#ff9f0a]"
+                                : ""
                             }`}
                           >
                             {payload.summaryText}
@@ -686,12 +711,18 @@ export function WidgetView({
                           onClick={() => void onRefreshOne(acc)}
                           disabled={isBusy}
                           title="刷新该项"
-                          className={`rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-100 cursor-pointer ${
-                            isBusy ? "opacity-100" : ""
-                          } ${iconBtnClass}`}
+                          className={`rounded-full p-1 transition-opacity cursor-pointer ${
+                            isBusy
+                              ? "opacity-100"
+                              : "opacity-0 group-hover:opacity-100"
+                          } ${
+                            isLight
+                              ? "text-black/45 hover:bg-black/[0.07] hover:text-black"
+                              : "text-white/50 hover:bg-white/[0.12] hover:text-white"
+                          }`}
                         >
                           <RefreshCw
-                            className={`h-3 w-3 ${isBusy ? "animate-spin text-sky-500" : ""}`}
+                            className={`h-2.5 w-2.5 ${isBusy ? "animate-spin text-[#007aff]" : ""}`}
                           />
                         </button>
                       </div>
@@ -701,15 +732,15 @@ export function WidgetView({
                       payload?.kind === "quota" &&
                       typeof payload.usagePercent === "number" && (
                         <div
-                          className={`mt-1.5 h-[3px] w-full overflow-hidden rounded-full ${trackBgClass}`}
+                          className={`mt-1.5 h-[4px] w-full overflow-hidden rounded-full ${trackBgClass}`}
                         >
                           <div
                             className={`h-full rounded-full transition-all ${
                               payload.usagePercent >= 90
-                                ? "bg-rose-500"
+                                ? "bg-[#ff3b30]"
                                 : payload.usagePercent >= 75
-                                  ? "bg-amber-500"
-                                  : "bg-sky-500"
+                                  ? "bg-[#ff9500]"
+                                  : "bg-[#007aff]"
                             }`}
                             style={{
                               width: `${Math.max(2, Math.min(100, payload.usagePercent))}%`,
@@ -720,17 +751,44 @@ export function WidgetView({
 
                     <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                       {isErr ? (
-                        <span className="flex items-center gap-1 truncate text-rose-500">
-                          <AlertTriangle className="h-3 w-3 shrink-0" />
-                          <span className="truncate">
-                            {snap?.record.errorMessage || "刷新失败"}
+                        <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                          <span className="flex min-w-0 items-center gap-1 truncate text-[#ff3b30]">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {snap?.record.errorMessage || "刷新失败"}
+                            </span>
                           </span>
-                        </span>
+                          {acc.providerId === "qwen_token_plan" &&
+                            /登录|过期|auth login/i.test(
+                              snap?.record.errorMessage || ""
+                            ) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void bridge
+                                    .openBailianReloginTerminal()
+                                    .catch((err) =>
+                                      showToast(
+                                        "err",
+                                        err instanceof Error
+                                          ? err.message
+                                          : String(err)
+                                      )
+                                    )
+                                }
+                                title="打开终端执行 bl auth login --console"
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#ff3b30]/14 px-2 py-0.5 text-[10px] font-medium text-[#d70015] hover:bg-[#ff3b30]/22 cursor-pointer"
+                              >
+                                <KeyRound className="h-2.5 w-2.5" />
+                                去登录
+                              </button>
+                            )}
+                        </div>
                       ) : !payload ? (
                         <span className={mutedTextClass}>点击刷新拉取数据</span>
                       ) : (
                         <>
-                          <span className={`truncate ${subTextClass}`}>
+                          <span className={`truncate text-[10.5px] ${subTextClass}`}>
                             {convertedHint
                               ? `${convertedHint} · ${payload.detailText || ""}`
                               : payload.detailText ||
@@ -740,8 +798,10 @@ export function WidgetView({
                           </span>
                           {countdown && (
                             <span
-                              className={`inline-flex shrink-0 items-center gap-0.5 text-[10px] ${
-                                isLight ? "text-sky-600" : "text-sky-400"
+                              className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-[1px] text-[10px] font-medium ${
+                                isLight
+                                  ? "bg-[#007aff]/10 text-[#0066d6]"
+                                  : "bg-[#0a84ff]/18 text-[#64b5ff]"
                               }`}
                             >
                               <Clock className="h-2.5 w-2.5" />
@@ -758,13 +818,13 @@ export function WidgetView({
           )}
         </div>
 
-        {/* 底栏 */}
+        {/* 极简 macOS / PearUI 底栏 */}
         <div
-          className={`flex items-center justify-between border-t px-4 py-2 text-[11px] ${dividerClass} ${subTextClass}`}
+          className={`flex items-center justify-between border-t px-3.5 py-2 text-[11px] ${dividerClass} ${subTextClass}`}
           onMouseDown={stopDrag}
         >
           <span className="truncate">更新 {formatRelativeTime(latestFetch)}</span>
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -774,8 +834,10 @@ export function WidgetView({
                   return next;
                 });
               }}
-              className={`hover:underline cursor-pointer ${
-                isLight ? "text-sky-700" : "text-sky-400"
+              className={`rounded-md px-1.5 py-0.5 font-medium transition-colors cursor-pointer ${
+                isLight
+                  ? "text-[#007aff] hover:bg-[#007aff]/10"
+                  : "text-[#0a84ff] hover:bg-[#0a84ff]/15"
               }`}
             >
               {showProbeInline ? "返回" : "探测"}
@@ -783,14 +845,34 @@ export function WidgetView({
             <button
               type="button"
               onClick={() => void handleOpenManager("overview")}
-              className="hover:underline cursor-pointer"
+              className={`rounded-md px-1.5 py-0.5 transition-colors cursor-pointer ${rowHoverClass}`}
             >
               管理
             </button>
             <button
               type="button"
+              onClick={() =>
+                void switchMode(isTopbarDropdown ? "desktop" : collapseTarget)
+              }
+              title={
+                isTopbarDropdown
+                  ? "切换为桌面常驻卡片模式"
+                  : collapseTarget === "pearui_hidden"
+                    ? "收起并融合到 PearUI 顶栏"
+                    : "贴合到顶栏（点一下浮出）"
+              }
+              className={`rounded-md p-1 transition-colors cursor-pointer ${rowHoverClass}`}
+            >
+              {isTopbarDropdown ? (
+                <Monitor className="h-3 w-3" />
+              ) : (
+                <LayoutPanelTop className="h-3 w-3" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => void bridge.quitApp()}
-              className="hover:underline cursor-pointer"
+              className="rounded-md px-1.5 py-0.5 transition-colors hover:bg-[#ff3b30]/12 hover:text-[#ff3b30] cursor-pointer"
             >
               退出
             </button>

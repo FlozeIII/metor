@@ -8,6 +8,8 @@ import type {
   CodexCliUsageReport,
   GeminiCliUsageReport,
   LocalProbeResult,
+  PearuiStatus,
+  PearuiWidgetPayload,
   QwenCliUsageReport,
   SnapshotRecord,
 } from "../types/quota";
@@ -43,14 +45,23 @@ export const bridge = {
   },
 
   async setWidgetMode(
-    mode: "desktop" | "topbar_collapsed" | "topbar_expanded"
+    mode:
+      | "desktop"
+      | "topbar_collapsed"
+      | "topbar_expanded"
+      | "pearui_hidden"
+      | "pearui_expanded"
   ): Promise<void> {
     if (!isTauriRuntime()) return;
     await invoke("set_widget_mode", { mode });
   },
 
   async getWidgetMode(): Promise<
-    "desktop" | "topbar_collapsed" | "topbar_expanded"
+    | "desktop"
+    | "topbar_collapsed"
+    | "topbar_expanded"
+    | "pearui_hidden"
+    | "pearui_expanded"
   > {
     if (!isTauriRuntime()) return "desktop";
     return invoke("get_widget_mode");
@@ -59,6 +70,11 @@ export const bridge = {
   async setWidgetPinned(pinned: boolean): Promise<void> {
     if (!isTauriRuntime()) return;
     await invoke("set_widget_pinned", { pinned });
+  },
+
+  async setWidgetBackdropTheme(dark: boolean): Promise<void> {
+    if (!isTauriRuntime()) return;
+    await invoke("set_widget_backdrop_theme", { dark });
   },
 
   async hideWidgetWindow(): Promise<void> {
@@ -243,5 +259,43 @@ export const bridge = {
     return invoke<BailianTokenPlanReport>("fetch_bailian_token_plan", {
       customCliPath: customCliPath || null,
     });
+  },
+
+  // PearUI 顶栏原生融合、协议注册与快捷重登
+  async pearuiGetStatus(): Promise<PearuiStatus> {
+    if (!isTauriRuntime()) {
+      return {
+        pearuiDetected: false,
+        widgetsDir: "",
+        protocolRegistered: false,
+        legacyBridgeDetected: false,
+      };
+    }
+    return invoke<PearuiStatus>("pearui_get_status");
+  },
+
+  async pearuiSyncWidget(payload: PearuiWidgetPayload): Promise<boolean> {
+    if (!isTauriRuntime()) return false;
+    return invoke<boolean>("pearui_sync_widget", { payload });
+  },
+
+  async pearuiClearWidget(): Promise<void> {
+    if (!isTauriRuntime()) return;
+    await invoke("pearui_clear_widget");
+  },
+
+  async pearuiRegisterProtocol(enabled: boolean): Promise<boolean> {
+    if (!isTauriRuntime()) return false;
+    return invoke<boolean>("pearui_register_protocol", { enabled });
+  },
+
+  async pearuiDisableLegacyBridge(): Promise<string> {
+    if (!isTauriRuntime()) return "仅在桌面端支持";
+    return invoke<string>("pearui_disable_legacy_bridge");
+  },
+
+  async openBailianReloginTerminal(): Promise<void> {
+    if (!isTauriRuntime()) return;
+    await invoke("open_bailian_relogin_terminal");
   },
 };

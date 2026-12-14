@@ -3,6 +3,7 @@ import { MainView } from "./components/MainView";
 import { WidgetView } from "./components/WidgetView";
 import { bridge } from "./services/bridge";
 import { FALLBACK_RATES, loadExchangeRates } from "./services/exchangeRate";
+import { syncPearuiIfEnabled } from "./services/pearui";
 import {
   loadInitialBundle,
   refreshAllAccounts,
@@ -33,9 +34,11 @@ export function App() {
   const [refreshingIds, setRefreshingIds] = useState<Set<string>>(new Set());
 
   const accountsRef = useRef(accounts);
+  const snapshotsRef = useRef(snapshots);
   const settingsRef = useRef(settings);
   const ratesRef = useRef(rates);
   accountsRef.current = accounts;
+  snapshotsRef.current = snapshots;
   settingsRef.current = settings;
   ratesRef.current = rates;
 
@@ -45,8 +48,16 @@ export function App() {
     setSnapshots(bundle.snapshots);
     setSettings(bundle.settings);
     setRates(bundle.rates);
+    if (!isManager) {
+      void syncPearuiIfEnabled(
+        bundle.accounts,
+        bundle.snapshots,
+        bundle.settings,
+        bundle.rates
+      );
+    }
     return bundle;
-  }, []);
+  }, [isManager]);
 
   const handleRefreshAll = useCallback(async () => {
     if (refreshingAll) return;
@@ -60,7 +71,15 @@ export function App() {
         settingsRef.current,
         ratesRef.current
       );
-      setSnapshots((prev) => ({ ...prev, ...next }));
+      const merged = { ...snapshotsRef.current, ...next };
+      snapshotsRef.current = merged;
+      setSnapshots(merged);
+      await syncPearuiIfEnabled(
+        latestAccounts,
+        merged,
+        settingsRef.current,
+        ratesRef.current
+      );
       await bridge.notifyDataChanged();
     } finally {
       setRefreshingAll(false);
@@ -71,7 +90,15 @@ export function App() {
     setRefreshingIds((prev) => new Set(prev).add(acc.id));
     try {
       const snap = await refreshSingleAccount(acc, settingsRef.current);
-      setSnapshots((prev) => ({ ...prev, [acc.id]: snap }));
+      const merged = { ...snapshotsRef.current, [acc.id]: snap };
+      snapshotsRef.current = merged;
+      setSnapshots(merged);
+      await syncPearuiIfEnabled(
+        accountsRef.current,
+        merged,
+        settingsRef.current,
+        ratesRef.current
+      );
       await bridge.notifyDataChanged();
     } finally {
       setRefreshingIds((prev) => {
@@ -159,7 +186,16 @@ export function App() {
 
   async function handleSaveSettings(next: AppSettings) {
     await saveSettings(next);
+    settingsRef.current = next;
     setSettings(next);
+    if (next.pearuiEnabled) {
+      await syncPearuiIfEnabled(
+        accountsRef.current,
+        snapshotsRef.current,
+        next,
+        ratesRef.current
+      );
+    }
     await bridge.notifyDataChanged();
   }
 

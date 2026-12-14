@@ -304,7 +304,7 @@ export function MainView({
                     {toolAccounts.length}
                   </p>
                   <p className={`mt-1 text-xs ${subText}`}>
-                    支持 Claude Code、Antigravity、Codex 与 Gemini
+                    支持 Claude Code、Antigravity、Codex、Qwen 与 Gemini
                   </p>
                 </div>
 
@@ -443,6 +443,8 @@ export function MainView({
 
           {tab === "settings" && (
             <SettingsView
+              accounts={accounts}
+              snapshots={snapshots}
               settings={settings}
               rates={rates}
               onSaveSettings={onSaveSettings}

@@ -116,6 +116,11 @@ export interface ParsedSnapshot {
   payload: SnapshotPayload | null;
 }
 
+export type PearuiDisplayStyle =
+  | "balance_only"
+  | "balance_and_quota"
+  | "pinned_account";
+
 export interface AppSettings {
   displayCurrency: CurrencyCode;
   pollIntervalMinutes: number;
@@ -124,6 +129,12 @@ export interface AppSettings {
   webhookUrl: string;
   webhookType: "generic" | "feishu" | "dingtalk" | "discord";
   widgetTheme: "light" | "dark";
+  /** 是否开启 PearUI 顶部菜单栏原生融合模式 */
+  pearuiEnabled: boolean;
+  /** PearUI 菜单栏显示样式 */
+  pearuiDisplayStyle: PearuiDisplayStyle;
+  /** 当样式为 pinned_account 时指定的账号 ID */
+  pearuiPinnedAccountId: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -134,7 +145,24 @@ export const DEFAULT_SETTINGS: AppSettings = {
   webhookUrl: "",
   webhookType: "generic",
   widgetTheme: "light",
+  pearuiEnabled: false,
+  pearuiDisplayStyle: "balance_and_quota",
+  pearuiPinnedAccountId: "",
 };
+
+export interface PearuiStatus {
+  pearuiDetected: boolean;
+  widgetsDir: string;
+  protocolRegistered: boolean;
+  legacyBridgeDetected: boolean;
+}
+
+export interface PearuiWidgetPayload {
+  text: string;
+  tooltip: string;
+  status: "ok" | "warn" | "error";
+  onClickCommand: string;
+}
 
 export interface ExchangeRatesCache {
   base: "USD";
